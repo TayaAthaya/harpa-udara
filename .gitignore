@@ -1,0 +1,14 @@
+# Dependencies & build output
+node_modules/
+dist/
+.vercel
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Local project specs & skill docs (kept local only)
+PRD.md
+docs/

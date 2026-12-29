@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Harpa Udara</title>
+    <style>
+      :root {
+        --bg: #09090b;
+        --surface: #111113;
+        --border: rgba(244, 244, 245, 0.1);
+        --text: #f4f4f5;
+        --text-muted: #a1a1aa;
+        --text-subtle: #71717a;
+        --danger-bg: rgba(239, 68, 68, 0.12);
+        --danger-border: rgba(239, 68, 68, 0.35);
+        --danger-text: #fca5a5;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+
+      .stage {
+        position: relative;
+        width: 100%;
+        max-width: 1280px;
+        aspect-ratio: 16 / 9;
+        max-height: calc(100vh - 32px);
+        background: #000000;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+
+      #harp-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+
+      #webcam-video {
+        display: none;
+      }
+
+      .overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(9, 9, 11, 0.88);
+      }
+
+      .overlay.hidden {
+        display: none;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 420px;
+        padding: 24px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      .card h1 {
+        margin: 0 0 8px 0;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .card p {
+        margin: 0 0 16px 0;
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--text-muted);
+      }
+
+      .privacy-note {
+        font-size: 12px;
+        color: var(--text-subtle);
+        margin-bottom: 20px;
+      }
+
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      #start-btn {
+        appearance: none;
+        border: 0;
+        border-radius: 6px;
+        padding: 10px 20px;
+        background: var(--text);
+        color: var(--bg);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      #start-btn:hover:not(:disabled) {
+        background: #e4e4e7;
+      }
+
+      #start-btn:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
+      .status-text {
+        font-size: 13px;
+        color: var(--text-muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .error-box {
+        margin-top: 16px;
+        padding: 12px;
+        background: var(--danger-bg);
+        border: 1px solid var(--danger-border);
+        border-radius: 6px;
+        color: var(--danger-text);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .error-box.hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stage">
+      <video id="webcam-video" autoplay playsinline muted></video>
+      <canvas id="harp-canvas" width="1280" height="720"></canvas>
+
+      <section id="start-overlay" class="overlay" aria-label="Layar mulai Harpa Udara">
+        <div class="card">
+          <h1>Harpa Udara</h1>
+          <p>
+            Ubah webcam menjadi alat musik virtual. Angkat kedua tangan untuk mulai melacak 21 titik jari.
+          </p>
+          <p class="privacy-note">
+            Semua pemrosesan kamera berjalan lokal di browser Anda. Video tidak direkam atau dikirim ke server mana pun.
+          </p>
+          <div class="actions">
+            <button id="start-btn" type="button">Mulai</button>
+            <span id="status-text" class="status-text"></span>
+          </div>
+          <div id="error-box" class="error-box hidden" role="alert"></div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
