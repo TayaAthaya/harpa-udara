@@ -19,6 +19,8 @@ export interface RenderTelemetry {
   handsCount: number;
   stringsCount: number;
   delegate: 'GPU' | 'CPU';
+  scaleId: number;
+  scaleName: string;
 }
 
 export function renderFrame(
@@ -63,9 +65,13 @@ export function renderFrame(
     if (state.isPinching && state.pinchPoint) {
       drawPinchMarker(ctx, state.pinchPoint);
     }
+    if (state.mode === 'fist_holding' && state.fistCenter && state.fistProgress > 0) {
+      drawFistProgress(ctx, state.fistCenter, state.fistProgress);
+    }
   }
 
-  // 5. Telemetry sederhana M2 di kanan bawah
+  // 5. Indikator tangga nada & petunjuk tombol singkat di kiri atas, telemetri di kanan bawah
+  drawScaleAndControlsHint(ctx, telemetry.scaleId, telemetry.scaleName);
   drawSimpleTelemetry(ctx, telemetry);
 }
 
@@ -199,6 +205,57 @@ function drawPinchMarker(ctx: CanvasRenderingContext2D, p: Point): void {
   ctx.beginPath();
   ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.restore();
+}
+
+function drawFistProgress(
+  ctx: CanvasRenderingContext2D,
+  center: Point,
+  progress: number
+): void {
+  const radius = 28;
+  const startAngle = -Math.PI / 2;
+  const endAngle = startAngle + progress * Math.PI * 2;
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#ef4444';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(center.x, center.y, radius, startAngle, endAngle);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawScaleAndControlsHint(
+  ctx: CanvasRenderingContext2D,
+  scaleId: number,
+  scaleName: string
+): void {
+  const pad = 16;
+  const x = pad;
+  const y = pad;
+  const boxW = 468;
+  const boxH = 52;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, boxW, boxH, 6);
+  ctx.fill();
+
+  ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  ctx.fillStyle = '#f4f4f5';
+  ctx.fillText(`Tangga nada [${scaleId}]: ${scaleName}`, x + 12, y + 20);
+
+  ctx.fillStyle = '#a1a1aa';
+  ctx.fillText('1-4: Nada  |  Z: Hapus terakhir  |  C: Hapus semua  |  Kepal 1d: Hapus', x + 12, y + 39);
   ctx.restore();
 }
 

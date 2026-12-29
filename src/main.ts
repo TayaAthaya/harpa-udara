@@ -1,7 +1,7 @@
 import { HarpAudioEngine } from './audio';
 import { GestureController } from './gestures';
 import { renderFrame } from './render';
-import { buildScaleNotes, type ScaleId } from './scales';
+import { buildScaleNotes, SCALES, type ScaleId } from './scales';
 import { StringManager } from './strings';
 import { HandTracker } from './tracker';
 
@@ -25,13 +25,15 @@ const tracker = new HandTracker();
 const audio = new HarpAudioEngine();
 const stringManager = new StringManager();
 const gestureController = new GestureController();
-const currentScaleId: ScaleId = 1;
-const scaleNotes = buildScaleNotes(currentScaleId);
+
+let currentScaleId: ScaleId = 1;
+let scaleNotes = buildScaleNotes(currentScaleId);
 
 let rafId: number | null = null;
 let lastFrameMs = 0;
 let fpsEma = 30;
 let activeDelegate: 'GPU' | 'CPU' = 'GPU';
+let isStarted = false;
 
 function setStatus(message: string): void {
   if (statusText) {
@@ -52,6 +54,30 @@ function clearError(): void {
     errorBox.classList.add('hidden');
   }
 }
+
+function switchScale(nextId: ScaleId): void {
+  if (nextId === currentScaleId) return;
+  currentScaleId = nextId;
+  scaleNotes = buildScaleNotes(currentScaleId);
+  audio.prebakeScale(scaleNotes);
+  stringManager.remapScale(scaleNotes);
+}
+
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+  if (!isStarted || e.ctrlKey || e.metaKey || e.altKey) return;
+
+  const key = e.key.toLowerCase();
+  if (key === '1' || key === '2' || key === '3' || key === '4') {
+    e.preventDefault();
+    switchScale(Number(key) as ScaleId);
+  } else if (key === 'z') {
+    e.preventDefault();
+    stringManager.removeLast();
+  } else if (key === 'c') {
+    e.preventDefault();
+    stringManager.clearAll();
+  }
+});
 
 function loop(nowMs: number): void {
   const dtMs = lastFrameMs > 0 ? Math.min(Math.max(nowMs - lastFrameMs, 1), 100) : 16.67;
@@ -92,6 +118,8 @@ function loop(nowMs: number): void {
         handsCount: frame.hands.length,
         stringsCount: stringManager.getStrings().length,
         delegate: activeDelegate,
+        scaleId: currentScaleId,
+        scaleName: SCALES[currentScaleId].name,
       }
     );
   }
@@ -111,6 +139,7 @@ startBtn.addEventListener('click', async () => {
     audio.prebakeScale(scaleNotes);
 
     activeDelegate = await tracker.init(videoEl, setStatus);
+    isStarted = true;
     setStatus('');
     overlayEl.classList.add('hidden');
     lastFrameMs = performance.now();
@@ -118,6 +147,7 @@ startBtn.addEventListener('click', async () => {
   } catch (err) {
     tracker.dispose();
     audio.dispose();
+    isStarted = false;
     setStatus('');
     startBtn.disabled = false;
     const message =

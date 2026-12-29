@@ -1,4 +1,8 @@
 import {
+  FIST_CURL_TOLERANCE_RATIO,
+  FIST_DELETE_RADIUS_PX,
+  FIST_HOLD_DURATION_S,
+  GRAB_ENDPOINT_RADIUS_PX,
   PINCH_END_GAP,
   PINCH_MAX_START_DIST_PX,
   PINCH_START_GAP,
@@ -15,12 +19,21 @@ export type HandGestureMode =
   | 'creating_string'
   | 'fist_holding';
 
+export interface GrabTarget {
+  stringId: number;
+  endpoint: 'a' | 'b';
+}
+
 export interface HandGestureState {
   id: HandSlotId;
   isPinching: boolean;
   pinchPoint: Point | null;
   gap: number;
   mode: HandGestureMode;
+  grabTarget: GrabTarget | null;
+  fistCenter: Point | null;
+  fistProgress: number;
+  fistCooldownUntilMs: number;
   prevIndexTip: Point | null;
   prevTimeMs: number | null;
 }
@@ -37,8 +50,18 @@ export interface PluckEvent {
 
 const WRIST = 0;
 const THUMB_TIP = 4;
+const INDEX_PIP = 6;
 const INDEX_TIP = 8;
 const MIDDLE_MCP = 9;
+const MIDDLE_PIP = 10;
+const MIDDLE_TIP = 12;
+const RING_PIP = 14;
+const RING_TIP = 16;
+const PINKY_PIP = 18;
+const PINKY_TIP = 20;
+
+const FIST_STILL_MAX_SPEED_PX_S = 180;
+const FIST_POST_DELETE_COOLDOWN_MS = 700;
 
 function createDefaultHandState(id: HandSlotId): HandGestureState {
   return {
@@ -47,9 +70,39 @@ function createDefaultHandState(id: HandSlotId): HandGestureState {
     pinchPoint: null,
     gap: 1,
     mode: 'idle',
+    grabTarget: null,
+    fistCenter: null,
+    fistProgress: 0,
+    fistCooldownUntilMs: 0,
     prevIndexTip: null,
     prevTimeMs: null,
   };
+}
+
+function isFistCurled(landmarks: readonly Point[]): boolean {
+  const wrist = landmarks[WRIST];
+  if (!wrist) return false;
+
+  const fingerPairs: readonly [number, number][] = [
+    [INDEX_TIP, INDEX_PIP],
+    [MIDDLE_TIP, MIDDLE_PIP],
+    [RING_TIP, RING_PIP],
+    [PINKY_TIP, PINKY_PIP],
+  ];
+
+  for (const [tipIdx, pipIdx] of fingerPairs) {
+    const tip = landmarks[tipIdx];
+    const pip = landmarks[pipIdx];
+    if (!tip || !pip) return false;
+
+    const tipToWrist = distanceBetween(tip, wrist);
+    const pipToWrist = distanceBetween(pip, wrist);
+    if (tipToWrist >= pipToWrist * FIST_CURL_TOLERANCE_RATIO) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function segmentsIntersect(p1: Point, p2: Point, a: Point, b: Point): Point | null {
@@ -63,7 +116,6 @@ function segmentsIntersect(p1: Point, p2: Point, a: Point, b: Point): Point | nu
   const qpy = a.y - p1.y;
 
   if (Math.abs(denom) < 1e-6) {
-    // Cek kolinear dengan proyeksi bounding box
     const cross = qpx * rY - qpy * rX;
     if (Math.abs(cross) > 1e-4) return null;
     const minPX = Math.min(p1.x, p2.x);
@@ -115,6 +167,7 @@ export class GestureController {
       this.states[1].mode === 'creating_string';
 
     let missingHandCancelledPinch = false;
+    const justStartedPinch: [boolean, boolean] = [false, false];
 
     // 1. Update status cubitan per slot tangan (0 dan 1)
     for (const slotId of [0, 1] as const) {
@@ -142,6 +195,7 @@ export class GestureController {
         continue;
       }
 
+      const wasPinching = state.isPinching;
       const pinchDist = distanceBetween(thumbTip, indexTip);
       const handScale = Math.max(distanceBetween(wrist, middleMcp), 1e-4);
       const gap = pinchDist / handScale;
@@ -153,6 +207,7 @@ export class GestureController {
         state.isPinching = false;
       }
 
+      justStartedPinch[slotId] = !wasPinching && state.isPinching;
       state.pinchPoint = state.isPinching
         ? {
             x: (thumbTip.x + indexTip.x) * 0.5,
@@ -161,11 +216,65 @@ export class GestureController {
         : null;
     }
 
+    // 2. Prioritas F5: Lanjutkan atau mulai grabbing_endpoint (radius 30 px dari ujung senar)
+    for (const slotId of [0, 1] as const) {
+      const state = this.states[slotId];
+
+      if (state.mode === 'grabbing_endpoint') {
+        if (state.isPinching && state.pinchPoint && state.grabTarget) {
+          const moved = stringManager.moveEndpoint(
+            state.grabTarget.stringId,
+            state.grabTarget.endpoint,
+            state.pinchPoint,
+            scaleNotes
+          );
+          if (!moved) {
+            state.grabTarget = null;
+            state.mode = 'idle';
+          }
+        } else {
+          state.grabTarget = null;
+          state.mode = 'idle';
+        }
+        continue;
+      }
+
+      if (justStartedPinch[slotId] && state.pinchPoint) {
+        const otherSlot: HandSlotId = slotId === 0 ? 1 : 0;
+        const otherGrab = this.states[otherSlot].grabTarget;
+        const target = this.findEndpointWithinRadius(
+          state.pinchPoint,
+          stringManager,
+          GRAB_ENDPOINT_RADIUS_PX,
+          otherGrab
+        );
+        if (target) {
+          // Jika sedang creating_string, batalkan agar tidak bentrok
+          if (hadCreating) {
+            stringManager.clearDraft();
+            if (this.states[otherSlot].mode === 'creating_string') {
+              this.states[otherSlot].mode = 'idle';
+            }
+          }
+          state.mode = 'grabbing_endpoint';
+          state.grabTarget = target;
+          state.fistProgress = 0;
+          state.fistCenter = null;
+          stringManager.moveEndpoint(
+            target.stringId,
+            target.endpoint,
+            state.pinchPoint,
+            scaleNotes
+          );
+        }
+      }
+    }
+
     const s0 = this.states[0];
     const s1 = this.states[1];
 
-    // 2. Jika sedang membuat senar, periksa kelanjutan atau pelepasan
-    if (hadCreating) {
+    // 3. F3 Buat senar (hanya jika tidak sedang grabbing_endpoint)
+    if (s0.mode === 'creating_string' || s1.mode === 'creating_string') {
       if (missingHandCancelledPinch) {
         stringManager.clearDraft();
         if (s0.mode === 'creating_string') s0.mode = 'idle';
@@ -174,8 +283,8 @@ export class GestureController {
         stringManager.setDraft(s0.pinchPoint, s1.pinchPoint, scaleNotes);
       } else {
         stringManager.commitDraft(scaleNotes);
-        s0.mode = 'idle';
-        s1.mode = 'idle';
+        if (s0.mode === 'creating_string') s0.mode = 'idle';
+        if (s1.mode === 'creating_string') s1.mode = 'idle';
       }
     } else if (
       s0.isPinching &&
@@ -186,31 +295,77 @@ export class GestureController {
       s1.mode === 'idle' &&
       stringManager.canAddString()
     ) {
-      // 3. Mulai membuat senar jika kedua tangan mencubit berdekatan (< 150 px)
       const startDist = distanceBetween(s0.pinchPoint, s1.pinchPoint);
       if (startDist < PINCH_MAX_START_DIST_PX) {
         s0.mode = 'creating_string';
         s1.mode = 'creating_string';
+        s0.fistProgress = 0;
+        s1.fistProgress = 0;
         stringManager.setDraft(s0.pinchPoint, s1.pinchPoint, scaleNotes);
       }
     }
 
-    // 4. Deteksi petikan senar (F4) — tangan yang sedang mencubit tidak memetik
+    // 4. F6 Kepalan hapus & F4 Petikan senar per tangan
     const strings = stringManager.getStrings();
     for (const slotId of [0, 1] as const) {
       const hand = handById.get(slotId);
       const state = this.states[slotId];
       if (!hand) continue;
 
-      const currTip = hand.rawIndexTip;
+      const dt =
+        state.prevTimeMs !== null
+          ? Math.min(Math.max((nowMs - state.prevTimeMs) / 1000, 0.001), 0.1)
+          : 0.016;
 
+      // Evaluasi kepalan hanya jika tidak sedang mencubit / menggeser / membuat senar
+      const canCheckFist =
+        !state.isPinching &&
+        (state.mode === 'idle' || state.mode === 'fist_holding') &&
+        nowMs >= state.fistCooldownUntilMs;
+
+      if (canCheckFist && isFistCurled(hand.landmarks)) {
+        const wrist = hand.landmarks[WRIST]!;
+        const middleMcp = hand.landmarks[MIDDLE_MCP]!;
+        const center: Point = {
+          x: (wrist.x + middleMcp.x) * 0.5,
+          y: (wrist.y + middleMcp.y) * 0.5,
+        };
+
+        const prevCenter = state.fistCenter;
+        const fistSpeed = prevCenter ? distanceBetween(prevCenter, center) / dt : 0;
+        const nearest = stringManager.findNearestString(center, FIST_DELETE_RADIUS_PX);
+
+        if (nearest && fistSpeed <= FIST_STILL_MAX_SPEED_PX_S) {
+          state.mode = 'fist_holding';
+          state.fistCenter = center;
+          state.fistProgress = Math.min(1, state.fistProgress + dt / FIST_HOLD_DURATION_S);
+
+          if (state.fistProgress >= 1) {
+            stringManager.removeById(nearest.id);
+            state.fistProgress = 0;
+            state.fistCenter = null;
+            state.mode = 'idle';
+            state.fistCooldownUntilMs = nowMs + FIST_POST_DELETE_COOLDOWN_MS;
+          }
+        } else {
+          state.fistProgress = 0;
+          state.fistCenter = center;
+          if (state.mode === 'fist_holding') state.mode = 'idle';
+        }
+      } else {
+        state.fistProgress = 0;
+        state.fistCenter = null;
+        if (state.mode === 'fist_holding') state.mode = 'idle';
+      }
+
+      // Evaluasi petikan (hanya saat idle & tidak mencubit)
+      const currTip = hand.rawIndexTip;
       if (
         !state.isPinching &&
         state.mode === 'idle' &&
         state.prevIndexTip &&
         state.prevTimeMs !== null
       ) {
-        const dt = Math.min(Math.max((nowMs - state.prevTimeMs) / 1000, 0.001), 0.1);
         const speedPxPerSec = distanceBetween(state.prevIndexTip, currTip) / dt;
 
         if (speedPxPerSec > PLUCK_MIN_SPEED_PX_S) {
@@ -247,5 +402,34 @@ export class GestureController {
     }
 
     return pluckEvents;
+  }
+
+  private findEndpointWithinRadius(
+    point: Point,
+    stringManager: StringManager,
+    radiusPx: number,
+    excluded: GrabTarget | null
+  ): GrabTarget | null {
+    let best: GrabTarget | null = null;
+    let bestDist = radiusPx;
+
+    for (const s of stringManager.getStrings()) {
+      if (!(excluded && excluded.stringId === s.id && excluded.endpoint === 'a')) {
+        const da = distanceBetween(point, s.a);
+        if (da <= bestDist) {
+          bestDist = da;
+          best = { stringId: s.id, endpoint: 'a' };
+        }
+      }
+      if (!(excluded && excluded.stringId === s.id && excluded.endpoint === 'b')) {
+        const db = distanceBetween(point, s.b);
+        if (db <= bestDist) {
+          bestDist = db;
+          best = { stringId: s.id, endpoint: 'b' };
+        }
+      }
+    }
+
+    return best;
   }
 }
