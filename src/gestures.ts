@@ -202,8 +202,7 @@ export class GestureController {
       const state = this.states[slotId];
       if (!hand) continue;
 
-      const currTip = hand.landmarks[INDEX_TIP];
-      if (!currTip) continue;
+      const currTip = hand.rawIndexTip;
 
       if (
         !state.isPinching &&

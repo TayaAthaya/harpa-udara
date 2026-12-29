@@ -23,18 +23,15 @@ function createKarplusStrongBuffer(ctx: AudioContext, midi: number): AudioBuffer
   const ringSize = intDelay + 3;
   const ring = new Float32Array(ringSize);
 
-  // Eksitasi noise awal yang dihaluskan (2-pass 3-point average) agar karakter bunyi hangat seperti harpa
+  // Eksitasi noise awal yang dihaluskan ringan (1-pass) agar serangan petikan tetap instan dan hangat
   for (let i = 0; i < ringSize; i++) {
     ring[i] = Math.random() * 2 - 1;
   }
-  for (let pass = 0; pass < 2; pass++) {
-    const copy = new Float32Array(ring);
-    for (let i = 0; i < ringSize; i++) {
-      const prev = copy[(i - 1 + ringSize) % ringSize]!;
-      const curr = copy[i]!;
-      const next = copy[(i + 1) % ringSize]!;
-      ring[i] = (prev + curr + next) / 3;
-    }
+  const copy = new Float32Array(ring);
+  for (let i = 0; i < ringSize; i++) {
+    const prev = copy[(i - 1 + ringSize) % ringSize]!;
+    const curr = copy[i]!;
+    ring[i] = 0.7 * curr + 0.3 * prev;
   }
 
   // Kompensasi peluruhan per frekuensi agar C3–G6 meluruh merata ~2 detik

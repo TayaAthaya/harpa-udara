@@ -1,6 +1,10 @@
 export const WORLD_WIDTH = 1280;
 export const WORLD_HEIGHT = 720;
 
+// Resolusi capture webcam (16:9 ringan agar MediaPipe & Canvas >= 30 FPS di iGPU)
+export const CAMERA_IDEAL_WIDTH = 640;
+export const CAMERA_IDEAL_HEIGHT = 360;
+
 // MediaPipe Tasks Vision (versi harus sama persis dengan package.json)
 export const MEDIAPIPE_WASM_URL =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';

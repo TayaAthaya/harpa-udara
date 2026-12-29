@@ -64,14 +64,16 @@ function loop(nowMs: number): void {
   const frame = tracker.detect(nowMs);
   activeDelegate = frame.delegate;
 
-  const pluckEvents = gestureController.update(
-    frame.hands,
-    nowMs,
-    stringManager,
-    scaleNotes
-  );
-  for (const pluck of pluckEvents) {
-    audio.playNote(pluck.midi, pluck.gain);
+  if (frame.isNewVideoFrame) {
+    const pluckEvents = gestureController.update(
+      frame.hands,
+      nowMs,
+      stringManager,
+      scaleNotes
+    );
+    for (const pluck of pluckEvents) {
+      audio.playNote(pluck.midi, pluck.gain);
+    }
   }
 
   stringManager.update(dtSec);

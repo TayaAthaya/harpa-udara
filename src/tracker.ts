@@ -4,6 +4,8 @@ import {
   type NormalizedLandmark,
 } from '@mediapipe/tasks-vision';
 import {
+  CAMERA_IDEAL_HEIGHT,
+  CAMERA_IDEAL_WIDTH,
   HAND_LANDMARKER_MODEL_PATH,
   HAND_MATCH_MAX_DIST_PX,
   HAND_MIN_DETECTION_CONFIDENCE,
@@ -26,6 +28,7 @@ export type HandSlotId = 0 | 1;
 export interface TrackedHand {
   id: HandSlotId;
   landmarks: Point[];
+  rawIndexTip: Point;
 }
 
 export interface TrackerFrameResult {
@@ -138,8 +141,8 @@ export class HandTracker {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          width: { ideal: WORLD_WIDTH },
-          height: { ideal: WORLD_HEIGHT },
+          width: { ideal: CAMERA_IDEAL_WIDTH },
+          height: { ideal: CAMERA_IDEAL_HEIGHT },
           facingMode: 'user',
         },
       });
@@ -295,7 +298,11 @@ export class HandTracker {
         wrist: smoothed[0] ?? null,
       };
 
-      activeHands.push({ id: slotId, landmarks: smoothed });
+      activeHands.push({
+        id: slotId,
+        landmarks: smoothed,
+        rawIndexTip: rawPoints[8] ?? smoothed[8] ?? { x: 0, y: 0 },
+      });
     }
 
     activeHands.sort((a, b) => a.id - b.id);
