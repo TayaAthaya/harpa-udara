@@ -1,4 +1,7 @@
+import { GestureController } from './gestures';
 import { renderFrame } from './render';
+import { buildScaleNotes, type ScaleId } from './scales';
+import { StringManager } from './strings';
 import { HandTracker } from './tracker';
 
 const videoEl = document.getElementById('webcam-video') as HTMLVideoElement | null;
@@ -18,6 +21,11 @@ if (!ctx) {
 }
 
 const tracker = new HandTracker();
+const stringManager = new StringManager();
+const gestureController = new GestureController();
+const currentScaleId: ScaleId = 1;
+const scaleNotes = buildScaleNotes(currentScaleId);
+
 let rafId: number | null = null;
 let lastFrameMs = 0;
 let fpsEma = 30;
@@ -45,6 +53,7 @@ function clearError(): void {
 
 function loop(nowMs: number): void {
   const dtMs = lastFrameMs > 0 ? Math.min(Math.max(nowMs - lastFrameMs, 1), 100) : 16.67;
+  const dtSec = dtMs / 1000;
   lastFrameMs = nowMs;
 
   const instantFps = 1000 / dtMs;
@@ -53,13 +62,25 @@ function loop(nowMs: number): void {
   const frame = tracker.detect(nowMs);
   activeDelegate = frame.delegate;
 
+  gestureController.update(frame.hands, stringManager, scaleNotes);
+  stringManager.update(dtSec);
+
   if (ctx && videoEl) {
-    renderFrame(ctx, videoEl, frame.hands, {
-      fps: fpsEma,
-      detectionMs: frame.detectionMs,
-      handsCount: frame.hands.length,
-      delegate: activeDelegate,
-    });
+    renderFrame(
+      ctx,
+      videoEl,
+      frame.hands,
+      gestureController.getHandStates(),
+      stringManager.getStrings(),
+      stringManager.getDraft(),
+      {
+        fps: fpsEma,
+        detectionMs: frame.detectionMs,
+        handsCount: frame.hands.length,
+        stringsCount: stringManager.getStrings().length,
+        delegate: activeDelegate,
+      }
+    );
   }
 
   rafId = requestAnimationFrame(loop);

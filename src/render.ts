@@ -4,23 +4,30 @@ import {
   HAND_LANDMARK_RADIUS,
   HAND_SKELETON_COLOR,
   HAND_SKELETON_LINE_WIDTH,
+  MAX_STRINGS,
   VIDEO_BRIGHTEN_OVERLAY,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from './config';
-import type { TrackedHand } from './tracker';
+import type { HandGestureState } from './gestures';
+import type { DraftString, HarpString } from './strings';
+import type { Point, TrackedHand } from './tracker';
 
 export interface RenderTelemetry {
   fps: number;
   detectionMs: number;
   handsCount: number;
+  stringsCount: number;
   delegate: 'GPU' | 'CPU';
 }
 
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
   video: HTMLVideoElement,
-  hands: TrackedHand[],
+  hands: readonly TrackedHand[],
+  handStates: readonly HandGestureState[],
+  strings: readonly HarpString[],
+  draft: DraftString | null,
   telemetry: RenderTelemetry
 ): void {
   // 1. Gambar feed video cermin + overlay pencerah ringan
@@ -38,13 +45,120 @@ export function renderFrame(
   ctx.fillStyle = VIDEO_BRIGHTEN_OVERLAY;
   ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-  // 2. Gambar tulang tangan (merah) & titik landmark (hijau kekuningan)
+  // 2. Gambar senar menetap
+  for (const s of strings) {
+    drawSettledString(ctx, s);
+  }
+
+  // 3. Gambar pratinjau senar saat ditarik
+  if (draft) {
+    drawDraftString(ctx, draft);
+  }
+
+  // 4. Gambar tulang tangan (merah), titik (hijau kekuningan), dan indikator cubit
   for (const hand of hands) {
     drawHandSkeleton(ctx, hand);
   }
+  for (const state of handStates) {
+    if (state.isPinching && state.pinchPoint) {
+      drawPinchMarker(ctx, state.pinchPoint);
+    }
+  }
 
-  // 3. Telemetry sederhana M1 di kanan bawah
+  // 5. Telemetry sederhana M2 di kanan bawah
   drawSimpleTelemetry(ctx, telemetry);
+}
+
+function drawSettledString(ctx: CanvasRenderingContext2D, s: HarpString): void {
+  ctx.save();
+  ctx.strokeStyle = s.color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(s.a.x, s.a.y);
+  ctx.lineTo(s.b.x, s.b.y);
+  ctx.stroke();
+
+  // Inti putih tipis
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(s.a.x, s.a.y);
+  ctx.lineTo(s.b.x, s.b.y);
+  ctx.stroke();
+
+  // Penanda kecil di kedua ujung
+  drawEndpoint(ctx, s.a, s.color);
+  drawEndpoint(ctx, s.b, s.color);
+
+  if (s.noteLabelTimer > 0) {
+    const midX = (s.a.x + s.b.x) * 0.5;
+    const midY = (s.a.y + s.b.y) * 0.5;
+    drawNoteLabel(ctx, s.noteName, midX, midY);
+  }
+  ctx.restore();
+}
+
+function drawDraftString(ctx: CanvasRenderingContext2D, draft: DraftString): void {
+  ctx.save();
+  ctx.strokeStyle = draft.isValidLength ? draft.color : 'rgba(244, 244, 245, 0.45)';
+  ctx.lineWidth = draft.isValidLength ? 2.5 : 1.5;
+  if (!draft.isValidLength) {
+    ctx.setLineDash([6, 6]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(draft.a.x, draft.a.y);
+  ctx.lineTo(draft.b.x, draft.b.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  drawEndpoint(ctx, draft.a, draft.color);
+  drawEndpoint(ctx, draft.b, draft.color);
+
+  const midX = (draft.a.x + draft.b.x) * 0.5;
+  const midY = (draft.a.y + draft.b.y) * 0.5;
+  const label = draft.isValidLength
+    ? draft.noteName
+    : `${Math.round(draft.lengthPx)} px`;
+  drawNoteLabel(ctx, label, midX, midY);
+  ctx.restore();
+}
+
+function drawEndpoint(ctx: CanvasRenderingContext2D, p: Point, color: string): void {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawNoteLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number
+): void {
+  ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.fillText(text, x + 1, y - 13);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x, y - 14);
+}
+
+function drawPinchMarker(ctx: CanvasRenderingContext2D, p: Point): void {
+  ctx.save();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawHandSkeleton(ctx: CanvasRenderingContext2D, hand: TrackedHand): void {
@@ -79,7 +193,7 @@ function drawSimpleTelemetry(
   ctx: CanvasRenderingContext2D,
   telemetry: RenderTelemetry
 ): void {
-  const boxW = 248;
+  const boxW = 268;
   const boxH = 72;
   const pad = 16;
   const x = WORLD_WIDTH - boxW - pad;
@@ -101,7 +215,7 @@ function drawSimpleTelemetry(
 
   ctx.fillStyle = '#a1a1aa';
   ctx.fillText(
-    `hands ${telemetry.handsCount}  points ${telemetry.handsCount * 21}  ${telemetry.delegate}`,
+    `hands ${telemetry.handsCount}  strings ${telemetry.stringsCount}/${MAX_STRINGS}  ${telemetry.delegate}`,
     x + 12,
     y + 48
   );
