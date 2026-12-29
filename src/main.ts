@@ -90,13 +90,19 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 
 function toCanvasWorldCoords(e: MouseEvent): { x: number; y: number } {
   const rect = canvasEl!.getBoundingClientRect();
+  const scale = Math.min(rect.width / WORLD_WIDTH, rect.height / WORLD_HEIGHT);
+  const drawnW = WORLD_WIDTH * scale;
+  const drawnH = WORLD_HEIGHT * scale;
+  const offsetX = (rect.width - drawnW) * 0.5;
+  const offsetY = (rect.height - drawnH) * 0.5;
+
   return {
-    x: ((e.clientX - rect.left) / Math.max(rect.width, 1)) * WORLD_WIDTH,
-    y: ((e.clientY - rect.top) / Math.max(rect.height, 1)) * WORLD_HEIGHT,
+    x: ((e.clientX - rect.left - offsetX) / Math.max(drawnW, 1)) * WORLD_WIDTH,
+    y: ((e.clientY - rect.top - offsetY) / Math.max(drawnH, 1)) * WORLD_HEIGHT,
   };
 }
 
-canvasEl.addEventListener('click', (e: MouseEvent) => {
+canvasEl.addEventListener('pointerdown', (e: PointerEvent) => {
   if (!isStarted) return;
   const pos = toCanvasWorldCoords(e);
   if (hud.isPointInToggle(pos.x, pos.y)) {
