@@ -71,21 +71,27 @@ export function renderFrame(
 
 function drawSettledString(ctx: CanvasRenderingContext2D, s: HarpString): void {
   ctx.save();
-  ctx.strokeStyle = s.color;
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(s.a.x, s.a.y);
-  ctx.lineTo(s.b.x, s.b.y);
-  ctx.stroke();
 
-  // Inti putih tipis
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  ctx.moveTo(s.a.x, s.a.y);
-  ctx.lineTo(s.b.x, s.b.y);
-  ctx.stroke();
+  if (s.vibrationAmplitude >= 0.3) {
+    drawVibratingLine(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, s.color, 3);
+    drawVibratingLine(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, '#ffffff', 1.25);
+  } else {
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s.a.x, s.a.y);
+    ctx.lineTo(s.b.x, s.b.y);
+    ctx.stroke();
+
+    // Inti putih tipis
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(s.a.x, s.a.y);
+    ctx.lineTo(s.b.x, s.b.y);
+    ctx.stroke();
+  }
 
   // Penanda kecil di kedua ujung
   drawEndpoint(ctx, s.a, s.color);
@@ -97,6 +103,41 @@ function drawSettledString(ctx: CanvasRenderingContext2D, s: HarpString): void {
     drawNoteLabel(ctx, s.noteName, midX, midY);
   }
   ctx.restore();
+}
+
+function drawVibratingLine(
+  ctx: CanvasRenderingContext2D,
+  a: Point,
+  b: Point,
+  amp: number,
+  phase: number,
+  color: string,
+  lineWidth: number
+): void {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.max(Math.hypot(dx, dy), 1e-4);
+  const nx = -dy / len;
+  const ny = dx / len;
+  const segments = 28;
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    const offset = amp * Math.sin(u * Math.PI) * Math.sin(phase);
+    const x = a.x + dx * u + nx * offset;
+    const y = a.y + dy * u + ny * offset;
+    if (i === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+  ctx.stroke();
 }
 
 function drawDraftString(ctx: CanvasRenderingContext2D, draft: DraftString): void {

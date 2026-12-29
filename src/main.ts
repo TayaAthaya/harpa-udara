@@ -1,3 +1,4 @@
+import { HarpAudioEngine } from './audio';
 import { GestureController } from './gestures';
 import { renderFrame } from './render';
 import { buildScaleNotes, type ScaleId } from './scales';
@@ -21,6 +22,7 @@ if (!ctx) {
 }
 
 const tracker = new HandTracker();
+const audio = new HarpAudioEngine();
 const stringManager = new StringManager();
 const gestureController = new GestureController();
 const currentScaleId: ScaleId = 1;
@@ -62,7 +64,16 @@ function loop(nowMs: number): void {
   const frame = tracker.detect(nowMs);
   activeDelegate = frame.delegate;
 
-  gestureController.update(frame.hands, stringManager, scaleNotes);
+  const pluckEvents = gestureController.update(
+    frame.hands,
+    nowMs,
+    stringManager,
+    scaleNotes
+  );
+  for (const pluck of pluckEvents) {
+    audio.playNote(pluck.midi, pluck.gain);
+  }
+
   stringManager.update(dtSec);
 
   if (ctx && videoEl) {
@@ -93,6 +104,10 @@ startBtn.addEventListener('click', async () => {
   startBtn.disabled = true;
 
   try {
+    setStatus('Menyiapkan suara...');
+    await audio.init();
+    audio.prebakeScale(scaleNotes);
+
     activeDelegate = await tracker.init(videoEl, setStatus);
     setStatus('');
     overlayEl.classList.add('hidden');
@@ -100,6 +115,7 @@ startBtn.addEventListener('click', async () => {
     rafId = requestAnimationFrame(loop);
   } catch (err) {
     tracker.dispose();
+    audio.dispose();
     setStatus('');
     startBtn.disabled = false;
     const message =

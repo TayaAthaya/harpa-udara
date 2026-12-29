@@ -10,6 +10,7 @@ export interface HarpString {
   noteName: string;
   color: string;
   vibrationAmplitude: number;
+  vibrationPhase: number;
   lastPluckedAtByHand: Record<number, number>;
   noteLabelTimer: number;
 }
@@ -89,6 +90,7 @@ export class StringManager {
       noteName: note.name,
       color: this.getNextColor(),
       vibrationAmplitude: 0,
+      vibrationPhase: 0,
       lastPluckedAtByHand: {},
       noteLabelTimer: 1.5,
     };
@@ -102,6 +104,13 @@ export class StringManager {
     for (const s of this.strings) {
       if (s.noteLabelTimer > 0) {
         s.noteLabelTimer = Math.max(0, s.noteLabelTimer - dtSec);
+      }
+      if (s.vibrationAmplitude > 0) {
+        s.vibrationPhase += dtSec * 48;
+        s.vibrationAmplitude *= Math.exp(-3.5 * dtSec);
+        if (s.vibrationAmplitude < 0.3) {
+          s.vibrationAmplitude = 0;
+        }
       }
     }
   }
