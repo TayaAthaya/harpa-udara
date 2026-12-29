@@ -4,8 +4,13 @@ import {
   MIN_STRING_LENGTH_PX,
   PARTICLES_PER_PLUCK_MAX,
   PARTICLES_PER_PLUCK_MIN,
+  PARTICLE_GRAVITY_PX_S2,
   PARTICLE_LIFE_S,
   STRING_COLORS,
+  STRING_LABEL_DURATION_CREATE_S,
+  STRING_LABEL_DURATION_DRAG_S,
+  STRING_VIBRATION_DECAY_RATE,
+  STRING_VIBRATION_FREQ,
 } from './config';
 import { mapLengthToNote, type ScaleNote } from './scales';
 import type { Point } from './tracker';
@@ -128,7 +133,7 @@ export class StringManager {
       vibrationAmplitude: 0,
       vibrationPhase: 0,
       lastPluckedAtByHand: {},
-      noteLabelTimer: 1.5,
+      noteLabelTimer: STRING_LABEL_DURATION_CREATE_S,
     };
 
     this.nextColorIndex++;
@@ -185,7 +190,7 @@ export class StringManager {
     const note = mapLengthToNote(lengthPx, scaleNotes);
     target.midi = note.midi;
     target.noteName = note.name;
-    target.noteLabelTimer = 0.6;
+    target.noteLabelTimer = STRING_LABEL_DURATION_DRAG_S;
     return true;
   }
 
@@ -241,8 +246,8 @@ export class StringManager {
         s.noteLabelTimer = Math.max(0, s.noteLabelTimer - dtSec);
       }
       if (s.vibrationAmplitude > 0) {
-        s.vibrationPhase += dtSec * 48;
-        s.vibrationAmplitude *= Math.exp(-3.5 * dtSec);
+        s.vibrationPhase += dtSec * STRING_VIBRATION_FREQ;
+        s.vibrationAmplitude *= Math.exp(-STRING_VIBRATION_DECAY_RATE * dtSec);
         if (s.vibrationAmplitude < 0.3) {
           s.vibrationAmplitude = 0;
         }
@@ -259,7 +264,7 @@ export class StringManager {
         this.particles.pop();
         continue;
       }
-      p.vy += 180 * dtSec;
+      p.vy += PARTICLE_GRAVITY_PX_S2 * dtSec;
       p.x += p.vx * dtSec;
       p.y += p.vy * dtSec;
     }

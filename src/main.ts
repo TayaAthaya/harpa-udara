@@ -1,4 +1,5 @@
 import { HarpAudioEngine } from './audio';
+import { WORLD_HEIGHT, WORLD_WIDTH } from './config';
 import { GestureController } from './gestures';
 import { HudPanel } from './hud';
 import { renderFrame } from './render';
@@ -85,6 +86,31 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
       hud.log('key C', `clear ${count} strings`, performance.now());
     }
   }
+});
+
+function toCanvasWorldCoords(e: MouseEvent): { x: number; y: number } {
+  const rect = canvasEl!.getBoundingClientRect();
+  return {
+    x: ((e.clientX - rect.left) / Math.max(rect.width, 1)) * WORLD_WIDTH,
+    y: ((e.clientY - rect.top) / Math.max(rect.height, 1)) * WORLD_HEIGHT,
+  };
+}
+
+canvasEl.addEventListener('click', (e: MouseEvent) => {
+  if (!isStarted) return;
+  const pos = toCanvasWorldCoords(e);
+  if (hud.isPointInToggle(pos.x, pos.y)) {
+    hud.toggle();
+  }
+});
+
+canvasEl.addEventListener('mousemove', (e: MouseEvent) => {
+  if (!isStarted) {
+    canvasEl.style.cursor = 'default';
+    return;
+  }
+  const pos = toCanvasWorldCoords(e);
+  canvasEl.style.cursor = hud.isPointInToggle(pos.x, pos.y) ? 'pointer' : 'default';
 });
 
 function loop(nowMs: number): void {

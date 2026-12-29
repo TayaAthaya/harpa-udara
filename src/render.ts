@@ -1,9 +1,11 @@
 import { HandLandmarker } from '@mediapipe/tasks-vision';
 import {
+  ENABLE_OUTER_GLOW_PASS,
   HAND_LANDMARK_COLOR,
   HAND_LANDMARK_RADIUS,
   HAND_SKELETON_COLOR,
   HAND_SKELETON_LINE_WIDTH,
+  STRING_VIBRATION_SEGMENTS,
   VIDEO_BRIGHTEN_OVERLAY,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -101,11 +103,15 @@ function drawSettledString(ctx: CanvasRenderingContext2D, s: HarpString): void {
       0.32
     );
     // Multi-pass additive glow
-    drawVibratingWave(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, s.color, 14, 0.14);
+    if (ENABLE_OUTER_GLOW_PASS) {
+      drawVibratingWave(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, s.color, 14, 0.14);
+    }
     drawVibratingWave(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, s.color, 6, 0.38);
     drawVibratingWave(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, '#ffffff', 2, 1.0);
   } else {
-    drawStraightGlowPass(ctx, s.a, s.b, s.color, 14, 0.14);
+    if (ENABLE_OUTER_GLOW_PASS) {
+      drawStraightGlowPass(ctx, s.a, s.b, s.color, 14, 0.14);
+    }
     drawStraightGlowPass(ctx, s.a, s.b, s.color, 6, 0.38);
     drawStraightGlowPass(ctx, s.a, s.b, '#ffffff', 2, 1.0);
   }
@@ -156,7 +162,7 @@ function drawVibratingWave(
   const len = Math.max(Math.hypot(dx, dy), 1e-4);
   const nx = -dy / len;
   const ny = dx / len;
-  const segments = 28;
+  const segments = STRING_VIBRATION_SEGMENTS;
 
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = color;

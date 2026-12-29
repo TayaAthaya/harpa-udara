@@ -5,6 +5,10 @@ export const WORLD_HEIGHT = 720;
 export const CAMERA_IDEAL_WIDTH = 640;
 export const CAMERA_IDEAL_HEIGHT = 360;
 
+// Mode performa ringan: ubah ke `true` bila FPS < 24 pada perangkat lambat
+// (mengurangi layer glow, jumlah partikel, dan segmen gelombang getaran)
+export const LOW_POWER_MODE = false;
+
 // MediaPipe Tasks Vision (versi harus sama persis dengan package.json)
 export const MEDIAPIPE_WASM_URL =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
@@ -32,11 +36,15 @@ export const GRAB_ENDPOINT_RADIUS_PX = 30;
 // Petik senar (F4)
 export const PLUCK_MIN_SPEED_PX_S = 300;
 export const PLUCK_COOLDOWN_MS = 120;
+export const PLUCK_SPEED_RANGE_PX_S = 2500;
+export const PLUCK_MIN_INTENSITY = 0.15;
 
 // Kepalan hapus (F6)
 export const FIST_HOLD_DURATION_S = 1.0;
 export const FIST_DELETE_RADIUS_PX = 80;
 export const FIST_CURL_TOLERANCE_RATIO = 1.0;
+export const FIST_STILL_MAX_SPEED_PX_S = 180;
+export const FIST_POST_DELETE_COOLDOWN_MS = 700;
 
 // Tangga nada & pemetaan (F7, F8)
 export const MIN_MIDI_NOTE = 48; // C3
@@ -61,7 +69,21 @@ export const STRING_COLORS = [
   '#60a5fa', // biru muda
 ] as const;
 
-export const MAX_PARTICLES = 500;
-export const PARTICLES_PER_PLUCK_MIN = 20;
-export const PARTICLES_PER_PLUCK_MAX = 40;
+export const STRING_VIBRATION_DECAY_RATE = 3.5;
+export const STRING_VIBRATION_FREQ = 48;
+export const STRING_VIBRATION_SEGMENTS = LOW_POWER_MODE ? 16 : 28;
+export const ENABLE_OUTER_GLOW_PASS = !LOW_POWER_MODE;
+export const STRING_LABEL_DURATION_CREATE_S = 1.5;
+export const STRING_LABEL_DURATION_PLUCK_S = 1.2;
+export const STRING_LABEL_DURATION_DRAG_S = 0.6;
+
+// Partikel
+export const MAX_PARTICLES = LOW_POWER_MODE ? 200 : 500;
+export const PARTICLES_PER_PLUCK_MIN = LOW_POWER_MODE ? 10 : 20;
+export const PARTICLES_PER_PLUCK_MAX = LOW_POWER_MODE ? 20 : 40;
 export const PARTICLE_LIFE_S = 1.0;
+export const PARTICLE_GRAVITY_PX_S2 = 180;
+
+// Panel log HUD
+export const HUD_MAX_LOG_ENTRIES = 10;
+export const HUD_TIP_THROTTLE_MS = 260;

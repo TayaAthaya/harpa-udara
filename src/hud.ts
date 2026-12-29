@@ -1,4 +1,4 @@
-import { WORLD_HEIGHT, WORLD_WIDTH } from './config';
+import { HUD_MAX_LOG_ENTRIES, WORLD_HEIGHT, WORLD_WIDTH } from './config';
 
 export interface HudLogEntry {
   left: string;
@@ -13,13 +13,45 @@ export interface HudTelemetry {
   stringsCount: number;
 }
 
-const MAX_LOG_ENTRIES = 10;
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export class HudPanel {
   private entries: HudLogEntry[] = [];
   private lastThrottleByKey = new Map<string, number>();
+  private expanded = true;
+  private toggleRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
 
-  log(left: string, right: string, nowMs: number, throttleKey?: string, throttleMs = 220): void {
+  isExpanded(): boolean {
+    return this.expanded;
+  }
+
+  toggle(): boolean {
+    this.expanded = !this.expanded;
+    return this.expanded;
+  }
+
+  isPointInToggle(worldX: number, worldY: number): boolean {
+    const r = this.toggleRect;
+    return (
+      worldX >= r.x &&
+      worldX <= r.x + r.w &&
+      worldY >= r.y &&
+      worldY <= r.y + r.h
+    );
+  }
+
+  log(
+    left: string,
+    right: string,
+    nowMs: number,
+    throttleKey?: string,
+    throttleMs = 220
+  ): void {
     if (throttleKey) {
       const last = this.lastThrottleByKey.get(throttleKey) ?? -Infinity;
       if (nowMs - last < throttleMs) return;
@@ -27,7 +59,7 @@ export class HudPanel {
     }
 
     this.entries.push({ left, right, timestampMs: nowMs });
-    if (this.entries.length > MAX_LOG_ENTRIES) {
+    if (this.entries.length > HUD_MAX_LOG_ENTRIES) {
       this.entries.shift();
     }
   }
@@ -37,11 +69,19 @@ export class HudPanel {
     const boxW = 392;
     const headerH = 54;
     const lineH = 18;
-    const visibleCount = this.entries.length;
-    const boxH = headerH + (visibleCount > 0 ? visibleCount * lineH + 10 : 8);
+    const visibleCount = this.expanded ? this.entries.length : 0;
+    const boxH = this.expanded
+      ? headerH + (visibleCount > 0 ? visibleCount * lineH + 10 : 8)
+      : headerH;
 
     const x = WORLD_WIDTH - boxW - pad;
     const y = WORLD_HEIGHT - boxH - pad;
+
+    // Area klik tombol panah di pojok kanan atas panel HUD
+    const btnSize = 24;
+    const btnX = x + boxW - btnSize - 8;
+    const btnY = y + 6;
+    this.toggleRect = { x: btnX - 4, y: btnY - 4, w: btnSize + 8, h: btnSize + 8 };
 
     ctx.save();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.68)';
@@ -73,6 +113,14 @@ export class HudPanel {
       y + 41
     );
 
+    // Ikon panah chevron di pojok kanan atas panel (panah bawah saat terbuka, panah atas saat tertutup)
+    this.drawChevronButton(ctx, btnX, btnY, btnSize, this.expanded);
+
+    if (!this.expanded) {
+      ctx.restore();
+      return;
+    }
+
     if (visibleCount > 0) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.beginPath();
@@ -96,5 +144,40 @@ export class HudPanel {
     }
 
     ctx.restore();
+  }
+
+  private drawChevronButton(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    size: number,
+    isExpanded: boolean
+  ): void {
+    const cx = x + size * 0.5;
+    const cy = y + size * 0.5;
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, size, size, 4);
+    ctx.fill();
+
+    ctx.strokeStyle = '#d4d4d8';
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+
+    if (isExpanded) {
+      // Panah ke bawah (tutup log)
+      ctx.moveTo(cx - 4.5, cy - 2);
+      ctx.lineTo(cx, cy + 2.5);
+      ctx.lineTo(cx + 4.5, cy - 2);
+    } else {
+      // Panah ke atas (buka log)
+      ctx.moveTo(cx - 4.5, cy + 2);
+      ctx.lineTo(cx, cy - 2.5);
+      ctx.lineTo(cx + 4.5, cy + 2);
+    }
+    ctx.stroke();
   }
 }

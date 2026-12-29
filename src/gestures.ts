@@ -2,12 +2,18 @@ import {
   FIST_CURL_TOLERANCE_RATIO,
   FIST_DELETE_RADIUS_PX,
   FIST_HOLD_DURATION_S,
+  FIST_POST_DELETE_COOLDOWN_MS,
+  FIST_STILL_MAX_SPEED_PX_S,
   GRAB_ENDPOINT_RADIUS_PX,
+  HUD_TIP_THROTTLE_MS,
   PINCH_END_GAP,
   PINCH_MAX_START_DIST_PX,
   PINCH_START_GAP,
   PLUCK_COOLDOWN_MS,
+  PLUCK_MIN_INTENSITY,
   PLUCK_MIN_SPEED_PX_S,
+  PLUCK_SPEED_RANGE_PX_S,
+  STRING_LABEL_DURATION_PLUCK_S,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from './config';
@@ -64,9 +70,6 @@ const RING_PIP = 14;
 const RING_TIP = 16;
 const PINKY_PIP = 18;
 const PINKY_TIP = 20;
-
-const FIST_STILL_MAX_SPEED_PX_S = 180;
-const FIST_POST_DELETE_COOLDOWN_MS = 700;
 
 function createDefaultHandState(id: HandSlotId): HandGestureState {
   return {
@@ -242,7 +245,7 @@ export class GestureController {
         `gap ${gap.toFixed(2)}`,
         nowMs,
         `tip-${slotId}`,
-        260
+        HUD_TIP_THROTTLE_MS
       );
     }
 
@@ -417,10 +420,13 @@ export class GestureController {
             s.lastPluckedAtByHand[slotId] = nowMs;
             const intensity = Math.min(
               1.0,
-              Math.max(0.15, (speedPxPerSec - PLUCK_MIN_SPEED_PX_S) / 2500)
+              Math.max(
+                PLUCK_MIN_INTENSITY,
+                (speedPxPerSec - PLUCK_MIN_SPEED_PX_S) / PLUCK_SPEED_RANGE_PX_S
+              )
             );
             s.vibrationAmplitude = Math.max(s.vibrationAmplitude, 6 + intensity * 14);
-            s.noteLabelTimer = 1.2;
+            s.noteLabelTimer = STRING_LABEL_DURATION_PLUCK_S;
 
             stringManager.spawnParticles(hitPoint, s.color, intensity);
             hud.log(
