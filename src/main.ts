@@ -1,5 +1,6 @@
 import { HarpAudioEngine } from './audio';
 import { GestureController } from './gestures';
+import { HudPanel } from './hud';
 import { renderFrame } from './render';
 import { buildScaleNotes, SCALES, type ScaleId } from './scales';
 import { StringManager } from './strings';
@@ -25,6 +26,7 @@ const tracker = new HandTracker();
 const audio = new HarpAudioEngine();
 const stringManager = new StringManager();
 const gestureController = new GestureController();
+const hud = new HudPanel();
 
 let currentScaleId: ScaleId = 1;
 let scaleNotes = buildScaleNotes(currentScaleId);
@@ -32,7 +34,6 @@ let scaleNotes = buildScaleNotes(currentScaleId);
 let rafId: number | null = null;
 let lastFrameMs = 0;
 let fpsEma = 30;
-let activeDelegate: 'GPU' | 'CPU' = 'GPU';
 let isStarted = false;
 
 function setStatus(message: string): void {
@@ -61,6 +62,7 @@ function switchScale(nextId: ScaleId): void {
   scaleNotes = buildScaleNotes(currentScaleId);
   audio.prebakeScale(scaleNotes);
   stringManager.remapScale(scaleNotes);
+  hud.log(`scale key ${nextId}`, SCALES[nextId].name, performance.now());
 }
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -72,10 +74,16 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
     switchScale(Number(key) as ScaleId);
   } else if (key === 'z') {
     e.preventDefault();
-    stringManager.removeLast();
+    const removed = stringManager.removeLast();
+    if (removed) {
+      hud.log('key Z', `remove string ${removed.id}`, performance.now());
+    }
   } else if (key === 'c') {
     e.preventDefault();
-    stringManager.clearAll();
+    const count = stringManager.clearAll();
+    if (count > 0) {
+      hud.log('key C', `clear ${count} strings`, performance.now());
+    }
   }
 });
 
@@ -88,14 +96,14 @@ function loop(nowMs: number): void {
   fpsEma = fpsEma * 0.9 + instantFps * 0.1;
 
   const frame = tracker.detect(nowMs);
-  activeDelegate = frame.delegate;
 
   if (frame.isNewVideoFrame) {
     const pluckEvents = gestureController.update(
       frame.hands,
       nowMs,
       stringManager,
-      scaleNotes
+      scaleNotes,
+      hud
     );
     for (const pluck of pluckEvents) {
       audio.playNote(pluck.midi, pluck.gain);
@@ -112,12 +120,13 @@ function loop(nowMs: number): void {
       gestureController.getHandStates(),
       stringManager.getStrings(),
       stringManager.getDraft(),
+      stringManager.getParticles(),
+      hud,
       {
         fps: fpsEma,
         detectionMs: frame.detectionMs,
         handsCount: frame.hands.length,
         stringsCount: stringManager.getStrings().length,
-        delegate: activeDelegate,
         scaleId: currentScaleId,
         scaleName: SCALES[currentScaleId].name,
       }
@@ -138,7 +147,9 @@ startBtn.addEventListener('click', async () => {
     await audio.init();
     audio.prebakeScale(scaleNotes);
 
-    activeDelegate = await tracker.init(videoEl, setStatus);
+    const delegate = await tracker.init(videoEl, setStatus);
+    hud.log('system ready', `delegate ${delegate}`, performance.now());
+
     isStarted = true;
     setStatus('');
     overlayEl.classList.add('hidden');

@@ -8,7 +8,10 @@ import {
   PINCH_START_GAP,
   PLUCK_COOLDOWN_MS,
   PLUCK_MIN_SPEED_PX_S,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
 } from './config';
+import type { HudPanel } from './hud';
 import type { ScaleNote } from './scales';
 import { distanceBetween, type StringManager } from './strings';
 import type { HandSlotId, Point, TrackedHand } from './tracker';
@@ -26,6 +29,7 @@ export interface GrabTarget {
 
 export interface HandGestureState {
   id: HandSlotId;
+  isPresent: boolean;
   isPinching: boolean;
   pinchPoint: Point | null;
   gap: number;
@@ -41,6 +45,7 @@ export interface HandGestureState {
 export interface PluckEvent {
   handId: HandSlotId;
   stringId: number;
+  stringColor: string;
   midi: number;
   noteName: string;
   gain: number;
@@ -66,6 +71,7 @@ const FIST_POST_DELETE_COOLDOWN_MS = 700;
 function createDefaultHandState(id: HandSlotId): HandGestureState {
   return {
     id,
+    isPresent: false,
     isPinching: false,
     pinchPoint: null,
     gap: 1,
@@ -154,7 +160,8 @@ export class GestureController {
     hands: readonly TrackedHand[],
     nowMs: number,
     stringManager: StringManager,
-    scaleNotes: readonly ScaleNote[]
+    scaleNotes: readonly ScaleNote[],
+    hud: HudPanel
   ): PluckEvent[] {
     const pluckEvents: PluckEvent[] = [];
     const handById = new Map<HandSlotId, TrackedHand>();
@@ -175,12 +182,20 @@ export class GestureController {
       const state = this.states[slotId];
 
       if (!hand) {
+        if (state.isPresent) {
+          hud.log('hand left the picture', 'let it go', nowMs);
+        }
         if (state.isPinching) {
           missingHandCancelledPinch = true;
         }
         this.states[slotId] = createDefaultHandState(slotId);
         continue;
       }
+
+      if (!state.isPresent) {
+        hud.log('new hand, 21 points', 'follow it', nowMs);
+      }
+      state.isPresent = true;
 
       const wrist = hand.landmarks[WRIST];
       const thumbTip = hand.landmarks[THUMB_TIP];
@@ -208,12 +223,27 @@ export class GestureController {
       }
 
       justStartedPinch[slotId] = !wasPinching && state.isPinching;
+      if (justStartedPinch[slotId]) {
+        hud.log(`fingers touch, gap ${gap.toFixed(2)}`, 'pinch', nowMs);
+      }
+
       state.pinchPoint = state.isPinching
         ? {
             x: (thumbTip.x + indexTip.x) * 0.5,
             y: (thumbTip.y + indexTip.y) * 0.5,
           }
         : null;
+
+      // Log posisi ujung telunjuk secara ter-throttle agar rapi seperti video demo
+      const normX = (indexTip.x / WORLD_WIDTH).toFixed(3);
+      const normY = (indexTip.y / WORLD_HEIGHT).toFixed(3);
+      hud.log(
+        `index tip ${normX}, ${normY}`,
+        `gap ${gap.toFixed(2)}`,
+        nowMs,
+        `tip-${slotId}`,
+        260
+      );
     }
 
     // 2. Prioritas F5: Lanjutkan atau mulai grabbing_endpoint (radius 30 px dari ujung senar)
@@ -249,7 +279,6 @@ export class GestureController {
           otherGrab
         );
         if (target) {
-          // Jika sedang creating_string, batalkan agar tidak bentrok
           if (hadCreating) {
             stringManager.clearDraft();
             if (this.states[otherSlot].mode === 'creating_string') {
@@ -266,6 +295,7 @@ export class GestureController {
             state.pinchPoint,
             scaleNotes
           );
+          hud.log('pinch near endpoint', `move string ${target.stringId}`, nowMs);
         }
       }
     }
@@ -282,7 +312,15 @@ export class GestureController {
       } else if (s0.isPinching && s1.isPinching && s0.pinchPoint && s1.pinchPoint) {
         stringManager.setDraft(s0.pinchPoint, s1.pinchPoint, scaleNotes);
       } else {
-        stringManager.commitDraft(scaleNotes);
+        const draftLen = Math.round(stringManager.getDraft()?.lengthPx ?? 0);
+        const created = stringManager.commitDraft(scaleNotes);
+        if (created) {
+          hud.log(
+            `let go, ${draftLen} px`,
+            `string ${created.id} is ${created.noteName}`,
+            nowMs
+          );
+        }
         if (s0.mode === 'creating_string') s0.mode = 'idle';
         if (s1.mode === 'creating_string') s1.mode = 'idle';
       }
@@ -302,6 +340,7 @@ export class GestureController {
         s0.fistProgress = 0;
         s1.fistProgress = 0;
         stringManager.setDraft(s0.pinchPoint, s1.pinchPoint, scaleNotes);
+        hud.log('both hands pinch', 'pull a string', nowMs);
       }
     }
 
@@ -317,7 +356,6 @@ export class GestureController {
           ? Math.min(Math.max((nowMs - state.prevTimeMs) / 1000, 0.001), 0.1)
           : 0.016;
 
-      // Evaluasi kepalan hanya jika tidak sedang mencubit / menggeser / membuat senar
       const canCheckFist =
         !state.isPinching &&
         (state.mode === 'idle' || state.mode === 'fist_holding') &&
@@ -342,6 +380,7 @@ export class GestureController {
 
           if (state.fistProgress >= 1) {
             stringManager.removeById(nearest.id);
+            hud.log('fist hold 1.0s', `remove string ${nearest.id}`, nowMs);
             state.fistProgress = 0;
             state.fistCenter = null;
             state.mode = 'idle';
@@ -358,7 +397,6 @@ export class GestureController {
         if (state.mode === 'fist_holding') state.mode = 'idle';
       }
 
-      // Evaluasi petikan (hanya saat idle & tidak mencubit)
       const currTip = hand.rawIndexTip;
       if (
         !state.isPinching &&
@@ -384,9 +422,17 @@ export class GestureController {
             s.vibrationAmplitude = Math.max(s.vibrationAmplitude, 6 + intensity * 14);
             s.noteLabelTimer = 1.2;
 
+            stringManager.spawnParticles(hitPoint, s.color, intensity);
+            hud.log(
+              `flick ${Math.round(speedPxPerSec)} px/s`,
+              `play ${s.noteName}`,
+              nowMs
+            );
+
             pluckEvents.push({
               handId: slotId,
               stringId: s.id,
+              stringColor: s.color,
               midi: s.midi,
               noteName: s.noteName,
               gain: intensity,

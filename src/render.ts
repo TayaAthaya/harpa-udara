@@ -4,13 +4,13 @@ import {
   HAND_LANDMARK_RADIUS,
   HAND_SKELETON_COLOR,
   HAND_SKELETON_LINE_WIDTH,
-  MAX_STRINGS,
   VIDEO_BRIGHTEN_OVERLAY,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from './config';
 import type { HandGestureState } from './gestures';
-import type { DraftString, HarpString } from './strings';
+import type { HudPanel } from './hud';
+import type { DraftString, HarpString, Particle } from './strings';
 import type { Point, TrackedHand } from './tracker';
 
 export interface RenderTelemetry {
@@ -18,7 +18,6 @@ export interface RenderTelemetry {
   detectionMs: number;
   handsCount: number;
   stringsCount: number;
-  delegate: 'GPU' | 'CPU';
   scaleId: number;
   scaleName: string;
 }
@@ -30,9 +29,11 @@ export function renderFrame(
   handStates: readonly HandGestureState[],
   strings: readonly HarpString[],
   draft: DraftString | null,
+  particles: readonly Particle[],
+  hud: HudPanel,
   telemetry: RenderTelemetry
 ): void {
-  // 1. Gambar feed video cermin + overlay pencerah ringan
+  // 1. Gambar feed video cermin + pencerah ringan hemat GPU
   ctx.save();
   ctx.translate(WORLD_WIDTH, 0);
   ctx.scale(-1, 1);
@@ -47,17 +48,19 @@ export function renderFrame(
   ctx.fillStyle = VIDEO_BRIGHTEN_OVERLAY;
   ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-  // 2. Gambar senar menetap
+  // 2. Senar menetap & pratinjau dengan multi-pass additive glow (hemat GPU)
   for (const s of strings) {
     drawSettledString(ctx, s);
   }
 
-  // 3. Gambar pratinjau senar saat ditarik
   if (draft) {
     drawDraftString(ctx, draft);
   }
 
-  // 4. Gambar tulang tangan (merah), titik (hijau kekuningan), dan indikator cubit
+  // 3. Partikel petikan (additive blend)
+  drawParticles(ctx, particles);
+
+  // 4. Tulang tangan (merah), titik (hijau kekuningan), cubitan, & progres kepalan
   for (const hand of hands) {
     drawHandSkeleton(ctx, hand);
   }
@@ -70,55 +73,83 @@ export function renderFrame(
     }
   }
 
-  // 5. Indikator tangga nada & petunjuk tombol singkat di kiri atas, telemetri di kanan bawah
+  // 5. Indikator tangga nada & panel log HUD kanan bawah
   drawScaleAndControlsHint(ctx, telemetry.scaleId, telemetry.scaleName);
-  drawSimpleTelemetry(ctx, telemetry);
+  hud.draw(ctx, {
+    fps: telemetry.fps,
+    detectionMs: telemetry.detectionMs,
+    handsCount: telemetry.handsCount,
+    stringsCount: telemetry.stringsCount,
+  });
 }
 
 function drawSettledString(ctx: CanvasRenderingContext2D, s: HarpString): void {
   ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
 
   if (s.vibrationAmplitude >= 0.3) {
-    drawVibratingLine(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, s.color, 3);
-    drawVibratingLine(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, '#ffffff', 1.25);
+    // Garis bayangan tipis tertinggal dengan fasa berlawanan
+    drawVibratingWave(
+      ctx,
+      s.a,
+      s.b,
+      -s.vibrationAmplitude * 0.65,
+      s.vibrationPhase,
+      s.color,
+      1.25,
+      0.32
+    );
+    // Multi-pass additive glow
+    drawVibratingWave(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, s.color, 14, 0.14);
+    drawVibratingWave(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, s.color, 6, 0.38);
+    drawVibratingWave(ctx, s.a, s.b, s.vibrationAmplitude, s.vibrationPhase, '#ffffff', 2, 1.0);
   } else {
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(s.a.x, s.a.y);
-    ctx.lineTo(s.b.x, s.b.y);
-    ctx.stroke();
-
-    // Inti putih tipis
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.25;
-    ctx.beginPath();
-    ctx.moveTo(s.a.x, s.a.y);
-    ctx.lineTo(s.b.x, s.b.y);
-    ctx.stroke();
+    drawStraightGlowPass(ctx, s.a, s.b, s.color, 14, 0.14);
+    drawStraightGlowPass(ctx, s.a, s.b, s.color, 6, 0.38);
+    drawStraightGlowPass(ctx, s.a, s.b, '#ffffff', 2, 1.0);
   }
 
-  // Penanda kecil di kedua ujung
+  // Penanda ujung senar
+  ctx.globalAlpha = 1;
   drawEndpoint(ctx, s.a, s.color);
   drawEndpoint(ctx, s.b, s.color);
+  ctx.restore();
 
   if (s.noteLabelTimer > 0) {
+    const labelAlpha = Math.min(1, s.noteLabelTimer / 0.4);
     const midX = (s.a.x + s.b.x) * 0.5;
     const midY = (s.a.y + s.b.y) * 0.5;
-    drawNoteLabel(ctx, s.noteName, midX, midY);
+    drawNoteLabel(ctx, s.noteName, midX, midY, labelAlpha);
   }
-  ctx.restore();
 }
 
-function drawVibratingLine(
+function drawStraightGlowPass(
+  ctx: CanvasRenderingContext2D,
+  a: Point,
+  b: Point,
+  color: string,
+  lineWidth: number,
+  alpha: number
+): void {
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.stroke();
+}
+
+function drawVibratingWave(
   ctx: CanvasRenderingContext2D,
   a: Point,
   b: Point,
   amp: number,
   phase: number,
   color: string,
-  lineWidth: number
+  lineWidth: number,
+  alpha: number
 ): void {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -127,9 +158,9 @@ function drawVibratingLine(
   const ny = dx / len;
   const segments = 28;
 
+  ctx.globalAlpha = alpha;
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
-  ctx.lineCap = 'round';
   ctx.beginPath();
 
   for (let i = 0; i <= segments; i++) {
@@ -148,26 +179,52 @@ function drawVibratingLine(
 
 function drawDraftString(ctx: CanvasRenderingContext2D, draft: DraftString): void {
   ctx.save();
-  ctx.strokeStyle = draft.isValidLength ? draft.color : 'rgba(244, 244, 245, 0.45)';
-  ctx.lineWidth = draft.isValidLength ? 2.5 : 1.5;
-  if (!draft.isValidLength) {
+  if (draft.isValidLength) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    drawStraightGlowPass(ctx, draft.a, draft.b, draft.color, 12, 0.14);
+    drawStraightGlowPass(ctx, draft.a, draft.b, draft.color, 5, 0.38);
+    drawStraightGlowPass(ctx, draft.a, draft.b, '#ffffff', 1.8, 0.95);
+    ctx.globalAlpha = 1;
+  } else {
+    ctx.strokeStyle = 'rgba(244, 244, 245, 0.45)';
+    ctx.lineWidth = 1.5;
     ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(draft.a.x, draft.a.y);
+    ctx.lineTo(draft.b.x, draft.b.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
-  ctx.beginPath();
-  ctx.moveTo(draft.a.x, draft.a.y);
-  ctx.lineTo(draft.b.x, draft.b.y);
-  ctx.stroke();
-  ctx.setLineDash([]);
 
   drawEndpoint(ctx, draft.a, draft.color);
   drawEndpoint(ctx, draft.b, draft.color);
+  ctx.restore();
 
   const midX = (draft.a.x + draft.b.x) * 0.5;
   const midY = (draft.a.y + draft.b.y) * 0.5;
   const label = draft.isValidLength
     ? draft.noteName
     : `${Math.round(draft.lengthPx)} px`;
-  drawNoteLabel(ctx, label, midX, midY);
+  drawNoteLabel(ctx, label, midX, midY, 1);
+}
+
+function drawParticles(
+  ctx: CanvasRenderingContext2D,
+  particles: readonly Particle[]
+): void {
+  if (particles.length === 0) return;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of particles) {
+    const alpha = Math.max(0, p.life / p.maxLife);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -187,8 +244,11 @@ function drawNoteLabel(
   ctx: CanvasRenderingContext2D,
   text: string,
   x: number,
-  y: number
+  y: number,
+  alpha: number
 ): void {
+  ctx.save();
+  ctx.globalAlpha = alpha;
   ctx.font = 'bold 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -196,6 +256,7 @@ function drawNoteLabel(
   ctx.fillText(text, x + 1, y - 13);
   ctx.fillStyle = '#ffffff';
   ctx.fillText(text, x, y - 14);
+  ctx.restore();
 }
 
 function drawPinchMarker(ctx: CanvasRenderingContext2D, p: Point): void {
@@ -255,7 +316,11 @@ function drawScaleAndControlsHint(
   ctx.fillText(`Tangga nada [${scaleId}]: ${scaleName}`, x + 12, y + 20);
 
   ctx.fillStyle = '#a1a1aa';
-  ctx.fillText('1-4: Nada  |  Z: Hapus terakhir  |  C: Hapus semua  |  Kepal 1d: Hapus', x + 12, y + 39);
+  ctx.fillText(
+    '1-4: Nada  |  Z: Hapus terakhir  |  C: Hapus semua  |  Kepal 1d: Hapus',
+    x + 12,
+    y + 39
+  );
   ctx.restore();
 }
 
@@ -284,38 +349,5 @@ function drawHandSkeleton(ctx: CanvasRenderingContext2D, hand: TrackedHand): voi
     ctx.arc(pt.x, pt.y, HAND_LANDMARK_RADIUS, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
-}
-
-function drawSimpleTelemetry(
-  ctx: CanvasRenderingContext2D,
-  telemetry: RenderTelemetry
-): void {
-  const boxW = 268;
-  const boxH = 72;
-  const pad = 16;
-  const x = WORLD_WIDTH - boxW - pad;
-  const y = WORLD_HEIGHT - boxH - pad;
-
-  ctx.save();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-  ctx.beginPath();
-  ctx.roundRect(x, y, boxW, boxH, 6);
-  ctx.fill();
-
-  ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-  ctx.fillStyle = '#f4f4f5';
-  ctx.fillText(
-    `live tracking  ${Math.round(telemetry.fps)} FPS  ${telemetry.detectionMs.toFixed(1)} ms`,
-    x + 12,
-    y + 24
-  );
-
-  ctx.fillStyle = '#a1a1aa';
-  ctx.fillText(
-    `hands ${telemetry.handsCount}  strings ${telemetry.stringsCount}/${MAX_STRINGS}  ${telemetry.delegate}`,
-    x + 12,
-    y + 48
-  );
   ctx.restore();
 }

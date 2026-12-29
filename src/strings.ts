@@ -1,4 +1,12 @@
-import { MAX_STRINGS, MIN_STRING_LENGTH_PX, STRING_COLORS } from './config';
+import {
+  MAX_PARTICLES,
+  MAX_STRINGS,
+  MIN_STRING_LENGTH_PX,
+  PARTICLES_PER_PLUCK_MAX,
+  PARTICLES_PER_PLUCK_MIN,
+  PARTICLE_LIFE_S,
+  STRING_COLORS,
+} from './config';
 import { mapLengthToNote, type ScaleNote } from './scales';
 import type { Point } from './tracker';
 
@@ -25,6 +33,17 @@ export interface DraftString {
   isValidLength: boolean;
 }
 
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  size: number;
+}
+
 export function distanceBetween(a: Point, b: Point): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
@@ -44,6 +63,7 @@ export function pointToSegmentDistance(p: Point, a: Point, b: Point): number {
 export class StringManager {
   private strings: HarpString[] = [];
   private draft: DraftString | null = null;
+  private particles: Particle[] = [];
   private nextId = 1;
   private nextColorIndex = 0;
 
@@ -53,6 +73,10 @@ export class StringManager {
 
   getDraft(): DraftString | null {
     return this.draft;
+  }
+
+  getParticles(): readonly Particle[] {
+    return this.particles;
   }
 
   canAddString(): boolean {
@@ -110,6 +134,36 @@ export class StringManager {
     this.nextColorIndex++;
     this.strings.push(created);
     return created;
+  }
+
+  spawnParticles(origin: Point, color: string, intensity: number): void {
+    const count = Math.round(
+      PARTICLES_PER_PLUCK_MIN +
+        intensity * (PARTICLES_PER_PLUCK_MAX - PARTICLES_PER_PLUCK_MIN)
+    );
+
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_PARTICLES) {
+        // Swap-remove partikel tertua/awal agar tidak pernah melebihi batas 500
+        this.particles[0] = this.particles[this.particles.length - 1]!;
+        this.particles.pop();
+      }
+
+      const angle = Math.random() * Math.PI * 2;
+      const speed = (40 + Math.random() * 140) * (0.6 + intensity * 0.7);
+      const maxLife = PARTICLE_LIFE_S * (0.7 + Math.random() * 0.3);
+
+      this.particles.push({
+        x: origin.x,
+        y: origin.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 30,
+        life: maxLife,
+        maxLife,
+        color,
+        size: 1.8 + Math.random() * 2.2,
+      });
+    }
   }
 
   moveEndpoint(
@@ -193,6 +247,21 @@ export class StringManager {
           s.vibrationAmplitude = 0;
         }
       }
+    }
+
+    // Update partikel in-place dengan swap-remove (zero GC pressure)
+    let i = this.particles.length;
+    while (i--) {
+      const p = this.particles[i]!;
+      p.life -= dtSec;
+      if (p.life <= 0) {
+        this.particles[i] = this.particles[this.particles.length - 1]!;
+        this.particles.pop();
+        continue;
+      }
+      p.vy += 180 * dtSec;
+      p.x += p.vx * dtSec;
+      p.y += p.vy * dtSec;
     }
   }
 }
